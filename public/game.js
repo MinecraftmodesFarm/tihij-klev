@@ -541,28 +541,16 @@ function netRoom(){
   presence(patch){Object.assign(this.pres,patch);for(const k in patch)if(patch[k]===null)delete this.pres[k];if(this._s&&this._s.connected)this._s.volatile.emit('state',patch);return Promise.resolve()},
   peers(){return[...this._p.values()]},
   onPeers(f){this._pc.push(f);return()=>{}},
-  ecoCatch(sp,w){if(this._s&&this._s.connected)this._s.emit('eco:catch',{sp,w})},
-  ecoSell(idx){if(this._s&&this._s.connected)this._s.emit('eco:sell',{idx})},
-  ecoSellAll(){if(this._s&&this._s.connected)this._s.emit('eco:sellAll')},
-  ecoBuyRod(id){if(this._s&&this._s.connected)this._s.emit('eco:buyRod',{id})},
-  ecoEquipRod(id){if(this._s&&this._s.connected)this._s.emit('eco:equipRod',{id})},
-  ecoBuyUpgrade(kind){if(this._s&&this._s.connected)this._s.emit('eco:buyUpgrade',{kind})},
-  ecoSetDrag(v){if(this._s&&this._s.connected)this._s.volatile.emit('eco:setDrag',{v})},
-  adminBootstrap(key){if(this._s&&this._s.connected)this._s.emit('admin:bootstrap',{key})},
   connected(){return!!(this._s&&this._s.connected)}};
  const sys=t=>addChat({n:'система',t,sys:1});
  if(!url||typeof io!=='function'){setTimeout(()=>sys('Укажите адрес сервера в config.js'),0);return R}
  const s=R._s=io(url,{transports:['websocket','polling'],reconnection:true,reconnectionDelay:700,reconnectionDelayMax:5000,timeout:10000});
  const fire=()=>R._pc.forEach(f=>f({peers:R.peers()})),ent=(id,p,me)=>({peer:id,isMe:me,sameTab:me,kind:'viewer',guest:false,presence:p,updatedAt:Date.now()});
  let was=false;sys('Подключение к серверу…');
- s.on('connect',()=>{Object.assign(R.pres,{n:MP.name,k:COUNTRY,c:MP.hue,l:LI});s.emit('join',Object.assign({},R.pres,{token:store.get('tk_token',null)}));if(was)sys('Соединение восстановлено.');was=true});
+ s.on('connect',()=>{Object.assign(R.pres,{n:MP.name,k:COUNTRY,c:MP.hue,l:LI});s.emit('join',R.pres);if(was)sys('Соединение восстановлено.');was=true});
  s.on('disconnect',()=>{R._p.clear();fire();sys('Соединение потеряно. Переподключение…')});
  s.on('full',()=>sys('Сервер переполнен, попробуйте позже.'));
- s.on('welcome',m=>{R.id=m.id;SERVER_ADMIN=!!m.admin;if(ME)accUI();R._p.clear();for(const p of m.peers)R._p.set(p.id,ent(p.id,p.p,false));R._p.set(m.id,ent(m.id,R.pres,true));if(!was||!R._hist){R._hist=1;sys('Подключено к серверу. Игроки онлайн видят вас и общий чат.');(m.history||[]).forEach(h=>addChat(h,false))}fire()});
- s.on('eco:sync',applyEcoSync);
- s.on('cheat:warning',m=>showCheatWarning(m&&m.count||1));
- s.on('cheat:banned',()=>showCheatBanned());
- s.on('admin:bootstrap:result',m=>{if(m&&m.ok){sys('Админка выдана. Переподключаюсь…');setTimeout(()=>location.reload(),900)}else sys('Код администратора: '+(m&&m.error||'ошибка'))});
+ s.on('welcome',m=>{R.id=m.id;R._p.clear();for(const p of m.peers)R._p.set(p.id,ent(p.id,p.p,false));R._p.set(m.id,ent(m.id,R.pres,true));if(!was||!R._hist){R._hist=1;sys('Подключено к серверу. Игроки онлайн видят вас и общий чат.');(m.history||[]).forEach(h=>addChat(h,false))}fire()});
  s.on('peer:join',m=>{R._p.set(m.id,ent(m.id,m.p||{},false));fire()});
  s.on('peer:state',m=>{const e=R._p.get(m.id);if(!e){R._p.set(m.id,ent(m.id,m.p||{},false));fire();return}const np=Object.assign({},e.presence,m.p);for(const k in m.p)if(m.p[k]===null)delete np[k];e.presence=np});
  s.on('peer:leave',id=>{R._p.delete(id);fire()});
@@ -605,82 +593,26 @@ function updAvatars(dt){const R=MP.room,seen=new Set(),t=G.t;
   R.presence({n:MP.name,k:COUNTRY,c:MP.hue,l:LI,x:+P.x.toFixed(2),z:+P.z.toFixed(2),b:+Math.atan2(Math.sin(b),Math.cos(b)).toFixed(2),s:G.state,bx:bv?+bob.position.x.toFixed(2):null,by:bv?+bob.position.y.toFixed(2):null,bz:bv?+bob.position.z.toFixed(2):null,dp:bv?+G.dip.toFixed(2):null}).catch(()=>{})}}
 
 /* ---------- аккаунты, админ-команды, боты, список онлайн ---------- */
+const cyrb=s=>{let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return(4294967296*(2097151&h2)+(h1>>>0)).toString(36)};
+const hp=(n,p)=>cyrb('tk:'+n.toLowerCase()+':'+p);
+const ADMIN_H='197yjipu1it';
 let MODE=store.get('tk_mode','multi');
-let SERVER_ADMIN=false;                                        // ставится ТОЛЬКО сервером в событии 'welcome', клиент это поле себе не пишет
-const isAdmin=()=>!!(ME&&SERVER_ADMIN);
-function apiBase(){const qs=new URLSearchParams(location.search).get('server');return(qs||window.TK_SERVER_URL||'').trim()}
-async function ecoOnline(){return!!(ME&&window.TK_ONLINE&&MP.room&&MP.room.connected&&MP.room.connected())}
-function applyEcoSync(d){if(!d)return;
- NET.money=Number.isFinite(Number(d.money))?Number(d.money):0;
- NET.fish=Array.isArray(d.fish)?d.fish:[];
- NET.up=Object.assign({line:0,cast:0},d.up||{});
- NET.rods=ownedRods(d.rods);
- NET.equippedRod=NET.rods.includes(d.equippedRod)?d.equippedRod:NET.rods[0];
- if(Number.isFinite(Number(d.drag)))NET.drag=clamp(Number(d.drag),.2,.9);
- saveNet();
- if(typeof hudNet==='function')hudNet();
- if(typeof hudRod==='function')hudRod();
- if(typeof renderShop==='function'&&$('shop')&&!$('shop').hidden)renderShop();
- if(typeof renderTackle==='function'&&$('tackle')&&!$('tackle').hidden)renderTackle();
-}
-/* ---------- предупреждение о читерстве и бан аккаунта (события от сервера) ---------- */
-function showCheatWarning(count,reason){
- let o=$('cheatWarn');
- if(!o){o=document.createElement('div');o.id='cheatWarn';o.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(10,0,0,.72);backdrop-filter:blur(2px)';
-  o.innerHTML='<div style="max-width:420px;background:#2a0b0b;border:2px solid #ff3b3b;border-radius:14px;padding:22px 24px;text-align:center;color:#ffd7d7;font-family:inherit">'+
-   '<div style="font-size:20px;font-weight:800;color:#ff3b3b;margin-bottom:10px">⚠ ЗАМЕЧЕНО НЕОБЫЧНОЕ ДЕЙСТВИЕ, СВЯЗАННОЕ С ЧИТЕРСТВОМ</div>'+
-   '<div id="cheatWarnSub" style="font-size:14px;opacity:.9;margin-bottom:16px">Ещё 2 таких нарушения — и аккаунт будет удалён вместе со всеми данными.</div>'+
-   '<button id="cheatWarnBtn" style="pointer-events:none;opacity:.5;background:#ff3b3b;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;font-size:14px;cursor:not-allowed">Я понимаю и больше так не буду делать (10)</button>'+
-   '</div>';
-  document.body.appendChild(o);
- }
- o.style.display='flex';
- $('cheatWarnSub').textContent=count>=2?'Ещё 1 такое нарушение — и аккаунт будет удалён вместе со всеми данными.':'Ещё 2 таких нарушения — и аккаунт будет удалён вместе со всеми данными.';
- const btn=$('cheatWarnBtn');let t=10;
- const close=()=>{o.style.display='none';clearInterval(iv)};
- btn.onclick=close;
- const iv=setInterval(()=>{t--;if(t<=0){btn.disabled=false;btn.style.opacity='1';btn.style.pointerEvents='auto';btn.style.cursor='pointer';btn.textContent='Я понимаю и больше так не буду делать';clearInterval(iv);setTimeout(close,10000)}else{btn.textContent='Я понимаю и больше так не буду делать ('+t+')'}},1000);
-}
-function showCheatBanned(){
- let o=$('cheatBan');
- if(!o){o=document.createElement('div');o.id='cheatBan';o.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(10,0,0,.85)';
-  o.innerHTML='<div style="max-width:420px;background:#2a0b0b;border:2px solid #ff3b3b;border-radius:14px;padding:22px 24px;text-align:center;color:#ffd7d7">'+
-   '<div style="font-size:20px;font-weight:800;color:#ff3b3b;margin-bottom:10px">⚠ ВАША УЧЁТНАЯ ЗАПИСЬ УДАЛЕНА</div>'+
-   '<div style="font-size:14px;opacity:.9;margin-bottom:16px">Зафиксировано 3 нарушения, связанных с читерством. Все данные сброшены.</div>'+
-   '<button id="cheatBanBtn" style="background:#444;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;font-size:14px;cursor:pointer">Понятно</button></div>';
-  document.body.appendChild(o);
- }
- o.style.display='flex';
- $('cheatBanBtn').onclick=()=>{store.set('tk_token',null);store.set('tk_sess',null);location.reload()};
-}
-async function apiCall(path,body){
- const base=apiBase();
- try{
-  const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const j=await r.json().catch(()=>({ok:false,error:'Сервер не ответил'}));
-  if(!r.ok||!j.ok)return{ok:false,error:j.error||('Ошибка '+r.status)};
-  return j;
- }catch(e){return{ok:false,error:'Нет связи с сервером'}}
-}
+const isAdmin=()=>!!(ME&&ME.admin);
 function loadNet(){const d=store.get(ukey('tk_net'),{});NET.money=Number.isFinite(Number(d.money))?Number(d.money):0;NET.fish=Array.isArray(d.fish)?d.fish:[];NET.up=Object.assign({line:0,cast:0},d.up||{});NET.rods=ownedRods(d.rods);NET.equippedRod=NET.rods.includes(d.equippedRod)?d.equippedRod:NET.rods[0];NET.drag=clamp(Number.isFinite(Number(d.drag))?Number(d.drag):.55,.2,.9);if(typeof hudNet==='function')hudNet();if(typeof hudRod==='function')hudRod()}
-function accUI(){const o=!!ME;$('accIn').hidden=o;$('accOut').hidden=!o;$('aName').textContent=o?('Вы вошли как '+ME.name+(SERVER_ADMIN?' · админ':'')):'';const nk=$('nick');nk.disabled=o;if(o)nk.value=ME.name}
+function accUI(){const o=!!ME;$('accIn').hidden=o;$('accOut').hidden=!o;$('aName').textContent=o?('Вы вошли как '+ME.name+(ME.admin?' · админ':'')):'';const nk=$('nick');nk.disabled=o;if(o)nk.value=ME.name}
 function setUser(u){ME=u;store.set('tk_sess',u);loadNet();MP.name=u?u.name:store.get('tk_nick',MP.name);CHARACTER=Object.assign({},CHARACTER_DEFAULT,store.get(characterKey(),{}));accUI();if(charScene)rebuildCharacterPreview()}
 function accMsg(t,bad){const m=$('aMsg');m.textContent=t;m.style.color=bad?'#ff8a7a':'#79e0a0'}
 function initAcct(){accUI();
- $('aReg').onclick=async()=>{const n=$('aUser').value.trim(),p=$('aPass').value;$('aReg').disabled=true;
-  const r=await apiCall('/api/register',{name:n,pass:p});$('aReg').disabled=false;
-  if(!r.ok)return accMsg(r.error||'Не удалось зарегистрироваться',1);
-  store.set('tk_token',r.token);setUser({name:r.name});accMsg('Аккаунт создан, вы вошли');$('aPass').value=''};
- $('aLogin').onclick=async()=>{const n=$('aUser').value.trim(),p=$('aPass').value;$('aLogin').disabled=true;
-  const r=await apiCall('/api/login',{name:n,pass:p});$('aLogin').disabled=false;
-  if(!r.ok)return accMsg(r.error||'Не удалось войти',1);
-  store.set('tk_token',r.token);setUser({name:r.name});accMsg('Вход выполнен');$('aPass').value=''};
- $('aLogout').onclick=()=>{store.set('tk_token',null);SERVER_ADMIN=false;setUser(null);accMsg('Вы вышли')};
+ $('aReg').onclick=()=>{const n=$('aUser').value.trim(),p=$('aPass').value;if(!/^[A-Za-zА-Яа-яЁё0-9_]{3,16}$/.test(n))return accMsg('Ник: 3–16 символов, буквы, цифры, _',1);if(p.length<3)return accMsg('Пароль минимум 3 символа',1);
+  const A=store.get('tk_acc',{}),k=n.toLowerCase();if(k==='catx'||A[k])return accMsg('Такой ник уже занят',1);A[k]={name:n,h:hp(n,p)};store.set('tk_acc',A);setUser({name:n,admin:false});accMsg('Аккаунт создан, вы вошли');$('aPass').value=''};
+ $('aLogin').onclick=()=>{const n=$('aUser').value.trim(),p=$('aPass').value,k=n.toLowerCase();
+  if(k==='catx'){if(hp('CATx',p)===ADMIN_H){setUser({name:'CATx',admin:true});accMsg('Вход выполнен, режим админа');$('aPass').value='';return}return accMsg('Неверный пароль',1)}
+  const a=store.get('tk_acc',{})[k];if(!a)return accMsg('Аккаунт не найден. Нажми «Регистрация»',1);if(a.h!==hp(a.name,p))return accMsg('Неверный пароль',1);setUser({name:a.name,admin:false});accMsg('Вход выполнен');$('aPass').value=''};
+ $('aLogout').onclick=()=>{setUser(null);accMsg('Вы вышли')};
  for(const id of['aUser','aPass'])$(id).addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')$('aLogin').click()})}
 /* админ-команды и /me */
 function adminCmd(t){const a=t.slice(1).trim().split(/\s+/),c=(a.shift()||'').toLowerCase(),rest=a.join(' '),say=s=>addChat({n:'система',t:s,sys:1});
  if(c==='me'&&rest){sendChat('* '+MP.name+' '+rest);return}
- if(c==='admin'){if(!ME){say('Сначала войди в аккаунт.');return}if(!ecoOnline()){say('Нужно подключение к серверу.');return}MP.room.adminBootstrap(rest);say('Код отправлен на проверку…');return}
  if(!isAdmin()){say('Нет прав. Команды доступны администратору.');return}
  const give=(sp,w)=>{const pr=priceOf(sp,w),tr=tierOf(sp,w);NET.fish.push({id:sp.id,w:+w.toFixed(3),p:pr,t:tr});saveNet();hudNet();return pr};
  if(c==='help')say('/money N, /give рыба [кг], /trophy [rare], /time day|night|auto|0-23, /tp x z, /bots 0-14, /announce текст, /clear, /me текст');
@@ -1130,7 +1062,7 @@ function fightEnd(why){const f=G.fg.f;f.mode='wander';f.cool=15;f.x=P.x+Math.sin
  if(why==='snap'){AUD.snap();msg('Леска лопнула!',true)}else msg('Рыба сошла',true);resetLine();setState('idle')}
 function jrnl(){return store.get(ukey('tk_j'),{})}
 function caught(){const f=G.fg.f,s=f.sp,J=jrnl(),r=J[s.id]||{n:0,best:0},rec=f.w>r.best,tier=tierOf(s,f.w),pr=priceOf(s,f.w);r.n++;if(rec)r.best=f.w;J[s.id]=r;store.set(ukey('tk_j'),J);
- if(ecoOnline())MP.room.ecoCatch(s.id,f.w);else{NET.fish.push({id:s.id,w:+f.w.toFixed(3),p:pr,t:tier});saveNet();hudNet()}
+ NET.fish.push({id:s.id,w:+f.w.toFixed(3),p:pr,t:tier});saveNet();hudNet();
  G.caught=f;resetLine();f.mode='held';G.act=null;camera.add(f.mesh);const sc=Math.min(f.len,.8)/f.len;f.mesh.scale.setScalar(f.len*sc);f.mesh.position.set(0,-.12,-1.05);f.mesh.rotation.set(.2,-.5,0);f.mesh.visible=true;
  $('cName').textContent=(tier===2?'РЕДКИЙ ТРОФЕЙ · ':tier===1?'ТРОФЕЙ · ':'')+s.n;
  $('cStats').textContent=f.w.toFixed(2).replace('.',',')+' кг · '+Math.round(f.len*100)+' см';
@@ -1334,15 +1266,12 @@ function renderTackle(){
 }
 function selectRod(id){
  if(!NET.rods.includes(id))return;
- NET.equippedRod=id;applyRodAppearance();hudRod();renderTackle();
- if(ecoOnline())MP.room.ecoEquipRod(id);else saveNet();
+ NET.equippedRod=id;applyRodAppearance();saveNet();hudRod();renderTackle();
  AUD.init();AUD.tone(920,680,.08,.12,'sine');AUD.tone(1380,0,.06,.12,'triangle',.1);
  msg(tr('Удочка выбрана: ')+tr(activeRod().name.split(' · ')[0]),true);
 }
 function buyRod(id){
- const r=ROD_BY_ID.get(id);if(!r)return;
- if(NET.rods.includes(id)||NET.money<r.price)return;
- if(ecoOnline()){MP.room.ecoBuyRod(id);coin();msg(tr('Удочка куплена и установлена'),true);return}
+ const r=ROD_BY_ID.get(id);if(!r||NET.rods.includes(id)||NET.money<r.price)return;
  NET.money-=r.price;NET.rods=ownedRods([...NET.rods,id]);NET.equippedRod=id;
  saveNet();hudNet();coin();renderTackle();msg(tr('Удочка куплена и установлена'),true);
 }
@@ -1352,17 +1281,17 @@ function closeTackle(){$('tackle').hidden=true}
 const coin=()=>{AUD.tone(1318,0,.1,.25,'triangle');AUD.tone(1760,0,.1,.3,'triangle',.08)};
 function renderShop(){const l=$('shopList');l.innerHTML='';let tot=0;NET.fish.forEach(f=>tot+=f.p);
  for(let i=NET.fish.length-1,k=0;i>=0&&k<60;i--,k++){const f=NET.fish[i],s=SP[f.id];if(!s)continue;const b=document.createElement('button');b.className='jc';b.style.textAlign='left';
-  b.innerHTML='<b><i style="background:'+RCOL[s.r]+'"></i>'+(f.t?(f.t===2?'★★ ':'★ '):'')+s.n+'</b><span>'+f.w.toFixed(2).replace('.',',')+' кг · '+money(f.p)+' · нажми, чтобы продать</span>';b.onclick=()=>{if(ecoOnline()){MP.room.ecoSell(i);coin()}else{NET.money+=f.p;NET.fish.splice(i,1);saveNet();coin();hudNet();renderShop()}};l.appendChild(b)}
+  b.innerHTML='<b><i style="background:'+RCOL[s.r]+'"></i>'+(f.t?(f.t===2?'★★ ':'★ '):'')+s.n+'</b><span>'+f.w.toFixed(2).replace('.',',')+' кг · '+money(f.p)+' · нажми, чтобы продать</span>';b.onclick=()=>{NET.money+=f.p;NET.fish.splice(i,1);saveNet();coin();hudNet();renderShop()};l.appendChild(b)}
  if(!NET.fish.length)l.innerHTML='<div class="sub" style="max-width:none">Садок пуст. Лови рыбу и неси в кафе.</div>';
  $('shopBal').textContent='Баланс: '+money(NET.money)+' · в садке: '+NET.fish.length+' / '+money(tot);
  const ul=NET.up.line,uc=NET.up.cast,cl=(ul+1)*400,cc=(uc+1)*400;
  $('upLine').textContent=ul>=5?'Леска — максимум':'Прочная леска ур.'+(ul+1)+' — '+money(cl);$('upCast').textContent=uc>=5?'Удилище — максимум':'Дальний заброс ур.'+(uc+1)+' — '+money(cc);
- $('upLine').onclick=()=>{if(ul>=5||NET.money<cl)return;if(ecoOnline()){MP.room.ecoBuyUpgrade('line');coin()}else{NET.money-=cl;NET.up.line++;saveNet();coin();hudNet();renderShop()}};
- $('upCast').onclick=()=>{if(uc>=5||NET.money<cc)return;if(ecoOnline()){MP.room.ecoBuyUpgrade('cast');coin()}else{NET.money-=cc;NET.up.cast++;saveNet();coin();hudNet();renderShop()}}}
+ $('upLine').onclick=()=>{if(ul<5&&NET.money>=cl){NET.money-=cl;NET.up.line++;saveNet();coin();hudNet();renderShop()}};
+ $('upCast').onclick=()=>{if(uc<5&&NET.money>=cc){NET.money-=cc;NET.up.cast++;saveNet();coin();hudNet();renderShop()}}}
 function openShop(){unlock();renderShop();$('shop').hidden=false}
 $('shopBar').onclick=openShop;$('closeShop').onclick=()=>$('shop').hidden=true;
-$('sellAll').onclick=()=>{if(!NET.fish.length)return;if(ecoOnline()){MP.room.ecoSellAll();coin();msg('Продажа...',true);return}let t=0;NET.fish.forEach(f=>t+=f.p);if(!t)return;NET.money+=t;NET.fish=[];saveNet();coin();hudNet();renderShop();msg('Продано: '+money(t),true)};
-function adjustDrag(){NET.drag=clamp(Number($('dragControl').value)/100,.2,.9);$('dragValue').textContent=Math.round(NET.drag*100)+'%';if(ecoOnline())MP.room.ecoSetDrag(NET.drag);saveNet()}
+$('sellAll').onclick=()=>{let t=0;NET.fish.forEach(f=>t+=f.p);if(!t)return;NET.money+=t;NET.fish=[];saveNet();coin();hudNet();renderShop();msg('Продано: '+money(t),true)};
+function adjustDrag(){NET.drag=clamp(Number($('dragControl').value)/100,.2,.9);$('dragValue').textContent=Math.round(NET.drag*100)+'%';saveNet()}
 $('rodBar').onclick=openTackle;$('closeTackle').onclick=closeTackle;$('dragControl').addEventListener('input',adjustDrag);
 let mpOn=false;
 function startGame(){AUD.init();$('menu').hidden=true;$('hud').hidden=false;G.base=0;G.pitch=-.08;hudTop();hudNet();setState('idle');$('act').hidden=!G.touchUI;
